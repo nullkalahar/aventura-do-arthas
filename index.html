@@ -22,6 +22,7 @@ canvas{display:block}
 .game{display:none}
 body.playing .game{display:grid}
 body.playing .topR{display:flex}
+body:not(.playing) .game{display:none !important}
 #menu{display:none !important}
 body.app-colinas:not(.playing) #menu{display:grid !important}
 body.app-colinas #hub{display:none}
@@ -224,6 +225,10 @@ body.portrait #cbody{grid-template-columns:minmax(0,1fr);grid-template-rows:minm
 </div>
 <script src="planck.min.js"></script>
 <script src="colinas.js"></script>
+<script src="bolhas.js"></script>
+<script src="musica.js"></script>
+<script src="colorir.js"></script>
+<script src="quebracabeca.js"></script>
 <script src="hub.js"></script>
 </body>
 </html>
