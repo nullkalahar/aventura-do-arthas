@@ -79,6 +79,11 @@ const STAGES = {
     sky: ['#050825', '#141a4d', '#2e3477'], far: ['#4a4f7a', '#5f6493'], mtn: '#2b3063', dirt: '#8d8aa3', dirt2: '#6b6884', top: '#bdbad0', top2: '#d9d7e6', pebble: '#6d6a85', dust: '#d9d7e6', deco: 'lua' },
 };
 const STAGE_ORDER = ['fazenda', 'praia', 'neve', 'lua'];
+// cada lugar tem 5 fases, cada uma com linha de chegada
+const LEVELS = [
+  { len: 220, amp: 0.7 }, { len: 300, amp: 0.82 }, { len: 380, amp: 0.94 }, { len: 460, amp: 1.05 }, { len: 560, amp: 1.15 },
+];
+const NLV = LEVELS.length;
 
 // ================= Gravação local =================
 const KEY = 'arthas-colinas-v1';
@@ -88,6 +93,8 @@ try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catc
 for (const v of VEH_ORDER) save.up[v] = Object.assign(blankUp(), save.up[v] || {});
 if (!VEHICLES[save.veh]) save.veh = 'carro';
 if (!STAGES[save.stage]) save.stage = 'fazenda';
+save.lv = save.lv || {}; save.stars = save.stars || {}; save.curLv = save.curLv || {};
+for (const s0 of STAGE_ORDER) { save.lv[s0] = Math.max(1, Math.min(NLV, save.lv[s0] | 0 || 1)); save.curLv[s0] = Math.max(1, Math.min(save.lv[s0], save.curLv[s0] | 0 || 1)); }
 function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
 
 function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -261,21 +268,26 @@ function drawVehiclePreview(canvas, vid, t) {
 
 // ================= Corrida =================
 let run = null;   // estado da corrida atual (null = menu)
-function makeGround(st) {
-  const f = st.f, sd = st.seed;
-  const base = x => {
+function makeGround(st, lv = 1, fin = 1e9) {
+  const L = LEVELS[lv - 1] || LEVELS[0];
+  const f = st.f * (0.92 + lv * 0.03), sd = st.seed + (lv - 1) * 1.37;
+  const raw = x => {
     if (x < 8) return 0;
     const d = x - 8, e = Math.min(1, d / 25);
-    const A = Math.min(st.amp, 0.9 + d * 0.011);
+    const A = Math.min(st.amp * L.amp, 0.9 + d * 0.011);
     return e * A * (0.62 * Math.sin(d * 0.085 * f + sd) + 0.28 * Math.sin(d * 0.21 * f + 1.3 + sd) + 0.1 * Math.sin(d * 0.47 * f + 2.1 + sd))
       + e * 0.9 * Math.sin(d * 0.03 + sd) + e * Math.min(1, d / 200) * 1.2 * Math.sin(d * 0.013 + sd);
   };
+  // depois da chegada o chão fica plano para a festa
+  const yEnd = raw(fin - 14);
+  const base = x => { if (x < fin - 14) return raw(x); const t = Math.min(1, (x - (fin - 14)) / 10); return raw(x) * (1 - t) + yEnd * t; };
   // trechos especiais: rampa de pulo, obstáculos leves e ponte sobre um riacho
   const feats = [], buckets = new Map(), kinds = ['ramp', 'obst', 'bridge', 'ramp', 'obst', 'ramp', 'bridge', 'obst', 'ramp'];
   let fx = 42, fi = 0;
   const add = ft => { feats.push(ft); for (let b = Math.floor(ft.a / 20); b <= Math.floor(ft.b / 20); b++) { if (!buckets.has(b)) buckets.set(b, []); buckets.get(b).push(ft); } };
   const genTo = x => {
     while (fx < x) {
+      if (fx > fin - 45) { fx = x + 1; break; }
       const k = kinds[fi++ % kinds.length], h = hash(fx * 0.37 + sd * 11);
       if (k === 'ramp') { add({ k, a: fx, b: fx + 22, h: (0.8 + h * 0.6) * (st.g < 5 ? 1.4 : 1) }); fx += 22; }
       else if (k === 'obst') { add({ k, a: fx, b: fx + 12 }); fx += 12; }
@@ -300,9 +312,11 @@ function makeGround(st) {
 function startRun() {
   const st = STAGES[save.stage], vd = VEHICLES[save.veh], up = save.up[save.veh];
   const world = new pl.World({ gravity: V(0, -st.g) });
-  const ground = makeGround(st);
+  const lvl = save.curLv[save.stage] || 1, fin = LEVELS[lvl - 1].len;
+  const ground = makeGround(st, lvl, fin);
   const R = {
-    st, vd, vid: save.veh, sid: save.stage, world, ground, builtTo: -14,
+    st, vd, vid: save.veh, sid: save.stage, world, ground, lvl, fin, finished: false, finT: 0, coinsTotal: 0, coinsGot: 0,
+    fx: { birds: [], balloon: null, ufo: null, shoot: [], fish: [], bfly: [], nextBird: 2, nextBal: 4, nextUfo: 6, nextShoot: 1, nextFish: 1 }, builtTo: -14,
     coins: [], cans: [], arches: [], deco: [], parts: [], pops: [], obst: [], bridges: [], ramps: [], knocks: [], ghosts: [],
     torque: vd.torque * (1 + 0.2 * up.motor) * Math.max(0.25, Math.min(1, st.g / 10)), speed: vd.speed * (1 + 0.07 * up.motor),
     grip: (0.95 + 0.14 * up.pneu) * st.grip, hz: vd.hz * (1 + 0.12 * up.mola), damp: 0.6 + 0.05 * up.mola,
@@ -310,6 +324,7 @@ function startRun() {
     air: false, airT: 0, spin: 0, flipT: 0, stuckT: 0, refillT: 0, helper: null, t: 0, lowBeep: 0,
   };
   R.fuel = R.fuelMax;
+  hideFim?.();
   R.surf = ground.surf;
   R.slope = x => (ground.surf(x + 0.25) - ground.surf(x - 0.25)) / 0.5;
   // o carro derruba caixas: só marca aqui, o efeito vem no quadro seguinte
@@ -335,7 +350,7 @@ function startRun() {
   run = R;
   while (R.builtTo < 70) buildChunk(R);
   cam.x = 0; cam.y = 2;
-  R.best = save.best[R.sid + ':' + R.vid] || 0;
+  R.best = 0;
   return R;
 }
 function buildChunk(R) {
@@ -348,15 +363,17 @@ function buildChunk(R) {
     if (x < 14) continue;
     const val = x > 600 && hash(x) < 0.12 ? 100 : x > 150 && hash(x + 1) < 0.3 ? 25 : 5;
     const lift = 1.0 + hash(x + 2) * 1.2;
-    if (G.featAt(x) || G.featAt(x + 5)) continue;
-    for (let i = 0; i < 5; i++) { const cx = x + i * 1.1; R.coins.push({ x: cx, y: SF(cx) + lift, v: val, got: false }); }
+    if (G.featAt(x) || G.featAt(x + 5) || x > R.fin - 12) continue;
+    for (let i = 0; i < 5; i++) { const cx = x + i * 1.1; R.coins.push({ x: cx, y: SF(cx) + lift, v: val, got: false }); R.coinsTotal++; }
   }
   // galões de combustível
   let nx = R.nextCan || 110;
-  while (nx < x1) { if (nx >= x0) { const ft = G.featAt(nx); const cx = ft && ft.k !== 'obst' ? ft.b + 3 : nx; R.cans.push({ x: cx, y: SF(cx) + 1.0, got: false }); } nx += 150 + nx * 0.04; }
+  while (nx < x1) { if (nx >= x0 && nx < R.fin - 20) { const ft = G.featAt(nx); const cx = ft && ft.k !== 'obst' ? ft.b + 3 : nx; R.cans.push({ x: cx, y: SF(cx) + 1.0, got: false }); } nx += 150 + nx * 0.04; }
   R.nextCan = nx;
   // arcos de marco a cada 250 m
-  for (let x = Math.ceil(x0 / 250) * 250; x < x1; x += 250) if (x > 0) R.arches.push({ x, passed: false });
+  for (let x = Math.ceil(x0 / 250) * 250; x < x1; x += 250) if (x > 0 && x < R.fin - 40) R.arches.push({ x, passed: false });
+  // borboletas perto das flores
+  if (R.st.deco === 'fazenda' || R.st.deco === 'praia') for (let x = Math.ceil(x0 / 17) * 17; x < x1; x += 17) if (hash(x * 2.3) < 0.6) R.fx.bfly.push({ x, y: 0, ph: hash(x) * 6, c: ['#ff8fd6', '#ffd23f', '#9b6bff', '#5fd0f5'][(hash(x + 1) * 4) | 0] });
   // enfeites
   for (let x = Math.ceil(x0 / 3) * 3; x < x1; x += 3) {
     if (x > -7 && x < 6) continue;
@@ -378,7 +395,7 @@ function buildFeature(R, ft) {
     W.createBody({ type: 'static' }).createFixture(pl.Polygon(pts), { friction: 0.9 });
     R.ramps.push({ ft, pts: pts.map(p => [p.x, p.y]) });
     // moedas no caminho do pulo
-    for (let i = 0; i < 6; i++) { const cx = x1 + 1.5 + i * 1.3, t = (i - 2.5) / 2.5; R.coins.push({ x: cx, y: L(cx) + ft.h + 1.6 + (1 - t * t) * 1.3, v: 5, got: false }); }
+    for (let i = 0; i < 6; i++) { const cx = x1 + 1.5 + i * 1.3, t = (i - 2.5) / 2.5; R.coins.push({ x: cx, y: L(cx) + ft.h + 1.6 + (1 - t * t) * 1.3, v: 5, got: false }); R.coinsTotal++; }
   } else if (ft.k === 'obst') {
     // pilha de caixas leves: o carro derruba e segue
     const kind = { fazenda: 'hay', praia: 'ball', neve: 'snow', lua: 'crate' }[dz] || 'crate';
@@ -445,7 +462,7 @@ function touching(b) {
   return false;
 }
 function physics(R, dt) {
-  const gOn = ctl.gas, bOn = ctl.back, hasFuel = R.fuel > 0;
+  const gOn = R.finished ? R.car.getLinearVelocity().x < 4 && R.car.getPosition().x < R.fin + 25 : ctl.gas, bOn = R.finished ? false : ctl.back, hasFuel = R.finished || R.fuel > 0;
   const car0 = R.car, a0 = normAng(car0.getAngle()), e0 = normAng(a0 - Math.atan(R.slope(car0.getPosition().x)));
   // com a ajuda ligada, o motor alivia quando o carro empina demais (não vira para trás)
   let tc = 1;
@@ -455,7 +472,7 @@ function physics(R, dt) {
     else if (hasFuel && bOn && !gOn) { j.setMotorSpeed(R.speed * 0.55); j.setMaxMotorTorque(R.torque * tc); }
     else { j.setMotorSpeed(0); j.setMaxMotorTorque(hasFuel ? 0.8 : 3); }
   }
-  if (hasFuel && (gOn || bOn)) R.fuel = Math.max(0, R.fuel - dt);
+  if (hasFuel && (gOn || bOn) && !R.finished) R.fuel = Math.max(0, R.fuel - dt);
   const car = R.car, p = car.getPosition(), a = normAng(car.getAngle()), w = car.getAngularVelocity();
   const air = !R.wheels.some(touching) && !touching(car);
   const I = car.getInertia();
@@ -541,7 +558,8 @@ function drawSky(R, t) {
   for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(ur * 1.1, -ur * 0.18); ctx.lineTo(ur * 1.55, 0); ctx.lineTo(ur * 1.1, ur * 0.18); ctx.fill(); }
   ctx.restore();
   circ(ctx, ux, uy, ur, '#ffd23f');
-  circ(ctx, ux - ur * 0.35, uy - ur * 0.1, ur * 0.1, '#6b3b00'); circ(ctx, ux + ur * 0.35, uy - ur * 0.1, ur * 0.1, '#6b3b00');
+  if ((t % 4) < 0.15) { ctx.strokeStyle = '#6b3b00'; ctx.lineWidth = ur * 0.08; for (const ex of [-0.35, 0.35]) { ctx.beginPath(); ctx.moveTo(ux + ur * (ex - 0.1), uy - ur * 0.1); ctx.lineTo(ux + ur * (ex + 0.1), uy - ur * 0.1); ctx.stroke(); } }
+  else { circ(ctx, ux - ur * 0.35, uy - ur * 0.1, ur * 0.1, '#6b3b00'); circ(ctx, ux + ur * 0.35, uy - ur * 0.1, ur * 0.1, '#6b3b00'); }
   ctx.beginPath(); ctx.arc(ux, uy + ur * 0.1, ur * 0.45, 0.2, Math.PI - 0.2); ctx.strokeStyle = '#6b3b00'; ctx.lineWidth = ur * 0.09; ctx.lineCap = 'round'; ctx.stroke();
   circ(ctx, ux - ur * 0.6, uy + ur * 0.25, ur * 0.13, '#ffab5c'); circ(ctx, ux + ur * 0.6, uy + ur * 0.25, ur * 0.13, '#ffab5c');
   if (st.deco === 'neve') for (let i = 0; i < 40; i++) { const x = (hash(i) * W + t * 20 * (0.5 + hash(i + 1)) - cam.x * S * 0.1) % W, y = (hash(i + 2) * H + t * 40 * (0.6 + hash(i + 3))) % H; circ(ctx, (x + W) % W, y, 2 + hash(i) * 2, 'rgba(255,255,255,.9)'); }
@@ -618,7 +636,8 @@ function drawDeco(R, d, fore) {
     ctx.fillStyle = kind === 'neve' ? '#c9d6ea' : '#a7a2b8'; ctx.beginPath(); ctx.ellipse(px, py, k * 0.4, k * 0.25, 0, Math.PI, 0); ctx.fill();
   } else if (d.k === 'friend') {
     // bichinhos que dão tchau
-    const b = Math.sin(R.t * 4 + d.x) * S * 0.05;
+    const near = Math.abs(R.car.getPosition().x - d.x) < 5, b = Math.sin(R.t * 4 + d.x) * S * 0.05 - (near ? Math.abs(Math.sin(R.t * 9 + d.x)) * S * 0.45 : 0);
+    if (near && !d.cheered) { d.cheered = true; R.parts.push({ x: d.x, y: R.ground(d.x) + 1.6, vx: 0, vy: 1.2, life: 1.2, c: '#ff5a8a', r: 0.22, g: -0.05, shape: 'heart' }); }
     if (kind === 'fazenda') { // ovelhinha
       for (const [dx, dy] of [[-0.3, 0], [0, -0.15], [0.3, 0], [-0.15, 0.1], [0.15, 0.1]]) circ(ctx, px + dx * S, py - S * 0.55 + dy * S + b, S * 0.28, '#fff');
       circ(ctx, px + S * 0.5, py - S * 0.6 + b, S * 0.18, '#444'); circ(ctx, px + S * 0.55, py - S * 0.65 + b, S * 0.04, '#fff');
@@ -787,12 +806,13 @@ function drawCar(R) {
 }
 function draw(R) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  drawSky(R, R.t); drawFar(R);
+  drawSky(R, R.t); drawSkyFx(R); drawFar(R);
   const x0 = cam.x - W * 0.38 / S - 4, x1 = cam.x + W * 0.62 / S + 4;
   drawHouse(R);
   for (const d of R.deco) if (d.x > x0 && d.x < x1) drawDeco(R, d, false);
   for (const a of R.arches) if (a.x > x0 - 4 && a.x < x1 + 4) drawArch(R, a);
   drawBestFlag(R);
+  drawFinish(R);
   drawWater(R, x0, x1);
   drawGround(R);
   drawRamps(R, x0, x1);
@@ -801,6 +821,7 @@ function draw(R) {
   for (const c of R.coins) if (!c.got && c.x > x0 && c.x < x1) drawCoin(c, R.t);
   for (const c of R.cans) if (!c.got && c.x > x0 && c.x < x1) drawCan(c, R.t);
   drawObstacles(R, x0, x1);
+  drawWorldFx(R, x0, x1);
   drawCar(R);
   if (R.helper) drawHelper(R, R.t);
   for (const q of R.parts) { ctx.globalAlpha = Math.max(0, Math.min(1, q.life)); if (q.shape) drawShape(ctx, q, sx(q.x), sy(q.y), q.r * S); else if (q.star) { ctx.save(); ctx.translate(sx(q.x), sy(q.y)); ctx.rotate(q.life * 4); starPath(ctx, q.r * S * 1.6); ctx.fillStyle = q.c; ctx.fill(); ctx.restore(); } else circ(ctx, sx(q.x), sy(q.y), q.r * S, q.c); }
@@ -828,7 +849,7 @@ function recalc() {
 function honk() { snd.horn(); $('horn').classList.add('on'); setTimeout(() => $('horn').classList.remove('on'), 160); }
 addEventListener('pointerdown', e => {
   audio();
-  if (!run || paused) return;
+  if (!run || paused || run.finished) return;
   const ui = ['home', 'mute2'].some(id => inRect($(id), e.clientX, e.clientY, 6));
   const horn = !ui && inRect($('horn'), e.clientX, e.clientY, 14);
   if (horn) honk();
@@ -890,6 +911,7 @@ function fireworks(el) {
   }
 }
 function renderMenu() {
+  ensureLevelUI(); renderLevels();
   const vid = menuVeh, owned = !!save.own[vid];
   $('buyVeh').style.display = owned ? 'none' : '';
   $('buyVeh').innerHTML = LOCK + coinSvg + '<b>' + fmt(VEHICLES[vid].price) + '</b>';
@@ -951,6 +973,7 @@ function buildMenu() {
   $('toHub').addEventListener('click', () => { audio(); snd.click(); wipe(() => window.Hub?.show()); });
 }
 function endRun() {
+  hideFim();
   if (run) {
     const key = run.sid + ':' + run.vid;
     save.best[key] = Math.max(save.best[key] || 0, Math.floor(run.dist));
@@ -987,7 +1010,7 @@ function tick(R, dt) {
     if (c.got || Math.abs(c.x - p.x) > 2.2) continue;
     if (Math.hypot(c.x - p.x, c.y - p.y) < 1.4) {
       c.got = true; if (R.t - lastCoinT < 1.5) streak++; else streak = 0; lastCoinT = R.t;
-      earn(R, c.v); snd.coin(c.v); burst(R, c.x, c.y, 5, ['#ffd23f', '#fff'], 2);
+      earn(R, c.v); snd.coin(c.v); R.coinsGot++; burst(R, c.x, c.y, 5, ['#ffd23f', '#fff'], 2);
     }
   }
   for (const u of R.knocks.splice(0)) { const q = u.body.getPosition(); u.ghostT = 0.35; R.ghosts.push(u); earn(R, 5); pop(R, q.x, q.y + 0.6, 5, false); snd.pof(); burst(R, q.x, q.y, 6, u.kind === 'hay' ? ['#ffe08a', '#e6b84a'] : ['#fff', '#ffd23f'], 3); }
@@ -1022,7 +1045,11 @@ function tick(R, dt) {
   $('fuelBar').style.background = f > 0.5 ? '#3ccf5a' : f > 0.2 ? '#ffd23f' : '#ff5a5f';
   $('fuel').classList.toggle('low', f < 0.2);
   R.lowBeep -= dt; if (f < 0.2 && f > 0 && R.lowBeep < 0) { R.lowBeep = 1.5; snd.low(); }
-  $('dist').textContent = Math.max(0, Math.floor(R.dist)) + ' m';
+  $('dist').textContent = Math.max(0, Math.floor(Math.min(R.dist, R.fin))) + ' / ' + R.fin + ' m';
+  tickFx(R, dt);
+  { const f = Math.max(0, Math.min(1, R.dist / R.fin)), pf = $('progFill'), pc = $('progCar'); if (pf) { pf.style.width = `calc(${f * 100}% - 6px)`; pc.style.left = (f * 100) + '%'; } }
+  if (!R.finished && p.x > R.fin) finishLevel(R);
+  if (R.finished) { R.finT += dt; if (Math.random() < dt * 6) burst(R, R.fin + 6 + Math.random() * 10, R.ground(R.fin) + 5 + Math.random() * 2, 8, RAINBOW, 3); if (R.finT > 2.4 && !R.fimShown) { R.fimShown = true; showFim(R); } }
   // motor
   if (eng && !save.muted) {
     const w = Math.abs(R.wheels[R.wheels.length - 1].getAngularVelocity()), th = (ctl.gas || ctl.back) && R.fuel > 0 ? 1 : 0, pv = R.vd.pitch;
@@ -1341,6 +1368,157 @@ function drawCustomPreview(dt) {
   const fake = { parts: [] };
   for (let i = 0; i < 5; i++) { spawnTrail(fake, 0, 0, 0, save.look.rastro); const q = fake.parts[fake.parts.length - 1]; if (!q) break; q.spin = i + cT; const px = w / 2 - k * (1.5 + i * 0.35) , py = h * 0.62 - k * (0.1 + Math.sin(cT * 3 + i) * 0.12) - jump * 0.5; if (save.look.rastro === 'fumaca') circ(g, px, py, k * (0.1 + i * 0.03), 'rgba(255,255,255,.85)'); else drawShape(g, q, px, py, k * 0.12); }
 }
+
+// ================= Fases: chegada, tela de fim e seleção =================
+function drawFinish(R) {
+  const x = R.fin, px = sx(x), gy = R.ground(x), py = sy(gy), k = S;
+  if (px < -6 * k || px > W + 6 * k) return;
+  // postes
+  for (const s of [-1, 1]) { ctx.fillStyle = '#fff'; rr(ctx, px + s * 2.4 * k - 0.12 * k, py - 3.6 * k, 0.24 * k, 3.6 * k, 0.08 * k); ctx.fill(); ctx.strokeStyle = '#ccd'; ctx.lineWidth = 2; ctx.stroke(); }
+  // faixa xadrez que balança
+  const wv = Math.sin(R.t * 4) * 0.08 * k;
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) {
+    ctx.fillStyle = (i + j) % 2 ? '#222' : '#fff';
+    const xx = px - 2.4 * k + i * 0.4 * k, yy = py - 3.6 * k + j * 0.35 * k + Math.sin(R.t * 4 + i * 0.6) * 0.08 * k;
+    ctx.fillRect(xx, yy, 0.4 * k + 1, 0.35 * k + 1);
+  }
+  // bandeirinhas e balões
+  for (const s of [-1, 1]) {
+    const fx = px + s * 2.4 * k; ctx.fillStyle = s < 0 ? '#ff5a5f' : '#3ccf5a';
+    ctx.beginPath(); ctx.moveTo(fx, py - 4.4 * k); ctx.lineTo(fx + 0.9 * k, py - 4.15 * k + wv); ctx.lineTo(fx, py - 3.9 * k); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(fx - 0.04 * k, py - 4.4 * k, 0.08 * k, 0.8 * k);
+    for (let b = 0; b < 3; b++) { const bx = fx + s * (0.5 + b * 0.35) * k, by = py - (4.6 + b * 0.3) * k + Math.sin(R.t * 2 + b + s) * 0.15 * k; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fx, py - 3.6 * k); ctx.lineTo(bx, by + 0.35 * k); ctx.stroke(); ctx.beginPath(); ctx.ellipse(bx, by, 0.28 * k, 0.35 * k, 0, 0, TAU); ctx.fillStyle = RAINBOW[(b * 2 + (s > 0 ? 1 : 0)) % 6]; ctx.fill(); circ(ctx, bx - 0.08 * k, by - 0.12 * k, 0.06 * k, 'rgba(255,255,255,.6)'); }
+  }
+  // torcida de bichinhos
+  const fans = ['coelho', 'gato', 'panda', 'porquinho', 'sapo', 'leao'];
+  fans.forEach((f, i) => {
+    const fx2 = x + 3.2 + i * 1.1, hop = R.finished ? Math.abs(Math.sin(R.t * 8 + i)) * 0.6 : Math.abs(Math.sin(R.t * 3 + i)) * 0.15;
+    ctx.save(); ctx.translate(sx(fx2), sy(R.ground(fx2) + 0.55 + hop)); ctx.scale(-1, 1); drawHead(ctx, k * 1.3, f); ctx.restore();
+  });
+}
+// coisas animadas no céu e na água
+function tickFx(R, dt) {
+  const F = R.fx, moon = R.st.deco === 'lua';
+  F.nextBird -= dt; F.nextBal -= dt; F.nextUfo -= dt; F.nextShoot -= dt; F.nextFish -= dt;
+  if (!moon && F.nextBird < 0) { F.nextBird = 7 + Math.random() * 8; const n = 3 + ((Math.random() * 3) | 0), y = H * (0.12 + Math.random() * 0.25), dir = Math.random() < 0.7 ? -1 : 1; for (let i = 0; i < n; i++) F.birds.push({ x: dir < 0 ? W + 40 + i * 30 : -40 - i * 30, y: y + (i % 2) * 14 + i * 6, v: dir * (60 + Math.random() * 20), ph: Math.random() * 6 }); }
+  if (!moon && R.st.deco !== 'neve' && !F.balloon && F.nextBal < 0) F.balloon = { x: W + 80, y: H * (0.18 + Math.random() * 0.15), c: ['#ff5a5f', '#ff8a3d', '#ffd23f', '#3ccf5a', '#9b6bff', '#ff8fd6'][(Math.random() * 6) | 0] };
+  if (moon && !F.ufo && F.nextUfo < 0) F.ufo = { x: -80, y: H * (0.15 + Math.random() * 0.15), t: 0 };
+  if (moon && F.nextShoot < 0) { F.nextShoot = 1.5 + Math.random() * 3; F.shoot.push({ x: Math.random() * W, y: Math.random() * H * 0.3, life: 1 }); }
+  if (F.nextFish < 0 && R.st.deco !== 'lua') { F.nextFish = 1.6 + Math.random() * 2; for (const b of R.bridges) { const p = R.car.getPosition(); if (Math.abs((b.ft.l + b.ft.r) / 2 - p.x) < 25) { const x = b.ft.l + 1.5 + Math.random() * (b.ft.r - b.ft.l - 3); F.fish.push({ x, y0: R.ground.line(b.ft, x) - b.ft.depth + 1.3, t: 0, c: ['#ff8a3d', '#ffd23f', '#ff5a8a'][(Math.random() * 3) | 0], dir: Math.random() < 0.5 ? -1 : 1 }); } } }
+  for (const b of F.birds) { b.x += b.v * dt; b.ph += dt * 10; }
+  F.birds = F.birds.filter(b => b.x > -80 && b.x < W + 200);
+  if (F.balloon) { F.balloon.x -= dt * 18; if (F.balloon.x < -100) { F.balloon = null; F.nextBal = 15 + Math.random() * 15; } }
+  if (F.ufo) { F.ufo.t += dt; F.ufo.x += dt * 70; if (F.ufo.x > W + 100) { F.ufo = null; F.nextUfo = 10 + Math.random() * 10; } }
+  for (const s of F.shoot) s.life -= dt * 1.5; F.shoot = F.shoot.filter(s => s.life > 0);
+  for (const f of F.fish) f.t += dt; F.fish = F.fish.filter(f => f.t < 1.1);
+}
+function drawSkyFx(R) {
+  const F = R.fx;
+  for (const s of F.shoot) { const L = 80 * (1 - s.life), x = s.x + L, y = s.y + L * 0.5; const g = ctx.createLinearGradient(x, y, x - 60, y - 30); g.addColorStop(0, `rgba(255,255,255,${s.life})`); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.strokeStyle = g; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 60, y - 30); ctx.stroke(); }
+  if (F.ufo) { const u = F.ufo, x = u.x, y = u.y + Math.sin(u.t * 3) * 8;
+    ctx.fillStyle = 'rgba(160,255,200,.18)'; ctx.beginPath(); ctx.moveTo(x - 14, y + 8); ctx.lineTo(x + 14, y + 8); ctx.lineTo(x + 40, y + 120); ctx.lineTo(x - 40, y + 120); ctx.fill();
+    ctx.fillStyle = 'rgba(190,235,255,.85)'; ctx.beginPath(); ctx.arc(x, y - 4, 16, Math.PI, 0); ctx.fill(); ctx.save(); ctx.translate(x, y - 6); drawHead(ctx, 22, 'sapo'); ctx.restore();
+    ctx.fillStyle = '#c3cad6'; ctx.beginPath(); ctx.ellipse(x, y + 2, 38, 11, 0, 0, TAU); ctx.fill();
+    for (let i = 0; i < 5; i++) circ(ctx, x - 28 + i * 14, y + 4, 3.5, Math.floor(u.t * 6 + i) % 2 ? '#ffd23f' : '#ff5a8a'); }
+  if (F.balloon) { const b = F.balloon, y = b.y + Math.sin(R.t) * 6, r = Math.min(W, H) * 0.06;
+    ctx.beginPath(); ctx.ellipse(b.x, y, r, r * 1.15, 0, 0, TAU); ctx.fillStyle = b.c; ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.ellipse(b.x, y, r, r * 1.15, 0, 0, TAU); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(b.x - r * 0.3, y - r * 1.2, r * 0.6, r * 2.4); ctx.restore();
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(b.x - r * 0.6, y + r * 0.9); ctx.lineTo(b.x - r * 0.25, y + r * 1.6); ctx.moveTo(b.x + r * 0.6, y + r * 0.9); ctx.lineTo(b.x + r * 0.25, y + r * 1.6); ctx.stroke();
+    ctx.fillStyle = '#a0673a'; rr(ctx, b.x - r * 0.28, y + r * 1.55, r * 0.56, r * 0.4, r * 0.08); ctx.fill(); ctx.save(); ctx.translate(b.x, y + r * 1.45); drawHead(ctx, r * 0.9, 'macaco'); ctx.restore(); }
+  for (const b of F.birds) { const w = Math.sin(b.ph) * 7, s = R.st.deco === 'praia' ? '#fff' : '#2b2b35'; ctx.strokeStyle = s; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(b.x - 11, b.y - w); ctx.quadraticCurveTo(b.x - 5, b.y - 6 - w * 0.3, b.x, b.y); ctx.quadraticCurveTo(b.x + 5, b.y - 6 - w * 0.3, b.x + 11, b.y - w); ctx.stroke(); }
+}
+function drawWorldFx(R, x0, x1) {
+  const F = R.fx;
+  for (const b of F.bfly) { if (b.x < x0 || b.x > x1) continue; const t = R.t + b.ph, x = b.x + Math.sin(t * 0.7) * 1.5, y = R.ground(b.x) + 1.0 + Math.sin(t * 1.3) * 0.4, px = sx(x), py = sy(y), fl = Math.abs(Math.sin(t * 14)), k = S * 0.18;
+    ctx.fillStyle = b.c; ctx.beginPath(); ctx.ellipse(px - k * 0.5 * fl, py, k * 0.6 * fl + 1, k * 0.8, -0.3, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(px + k * 0.5 * fl, py, k * 0.6 * fl + 1, k * 0.8, 0.3, 0, TAU); ctx.fill(); ctx.fillStyle = '#2b2b35'; ctx.fillRect(px - 1, py - k * 0.6, 2, k * 1.2); }
+  for (const f of F.fish) { const t = f.t / 1.1, x = f.x + f.dir * t * 1.5, y = f.y0 + Math.sin(t * Math.PI) * 2.2, px = sx(x), py = sy(y), k = S * 0.3;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(f.dir * (t - 0.5) * 2.2); ctx.scale(f.dir, 1); ctx.fillStyle = f.c; ctx.beginPath(); ctx.ellipse(0, 0, k, k * 0.55, 0, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.moveTo(-k * 0.8, 0); ctx.lineTo(-k * 1.4, -k * 0.5); ctx.lineTo(-k * 1.4, k * 0.5); ctx.fill(); circ(ctx, k * 0.45, -k * 0.12, k * 0.12, '#fff'); circ(ctx, k * 0.5, -k * 0.12, k * 0.06, '#222'); ctx.restore();
+    if (f.t < 0.08 || f.t > 1.0) for (let i = 0; i < 3; i++) R.parts.push({ x, y: f.y0 + 0.1, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, life: 0.6, c: 'rgba(255,255,255,.9)', r: 0.08, g: 0.6 }); }
+}
+
+// ---- tela de fim de fase (criada aqui para não mexer no index.html) ----
+function ensureLevelUI() {
+  if ($('fim')) return;
+  const css = document.createElement('style');
+  css.textContent = `
+#fim{position:fixed;inset:0;z-index:12;display:none;place-items:center;background:rgba(20,40,90,.35);backdrop-filter:blur(2px)}
+#fim.show{display:grid;animation:fadein .3s}
+#fimBox{background:#fff;border-radius:34px;padding:18px 26px 22px;display:grid;justify-items:center;gap:12px;box-shadow:0 10px 0 rgba(0,0,0,.18);border:6px solid #ffd23f;animation:popin .45s cubic-bezier(.3,1.6,.5,1) both;max-width:92vw}
+#fimStars{display:flex;gap:8px}
+#fimStars svg{width:clamp(54px,15vmin,84px);height:clamp(54px,15vmin,84px);opacity:.25;transform:scale(.6);transition:transform .35s cubic-bezier(.3,1.8,.5,1),opacity .2s}
+#fimStars svg.on{opacity:1;transform:scale(1)}
+#fimCoins{display:flex;align-items:center;gap:8px;font-weight:900;font-size:clamp(24px,7vmin,40px);color:#c46a00}
+#fimCoins svg{width:1.2em;height:1.2em}
+#fimBtns{display:flex;gap:clamp(12px,4vmin,26px);align-items:end}
+.fb{display:grid;justify-items:center;gap:4px;font-weight:900;font-size:clamp(14px,3.6vmin,19px);color:#444}
+.fb i{width:clamp(74px,20vmin,112px);height:clamp(74px,20vmin,112px);border-radius:50%;display:grid;place-items:center;border:5px solid #fff;box-shadow:0 7px 0 rgba(0,0,0,.2)}
+.fb svg{width:56%;height:56%}
+.fb:active i{transform:translateY(5px);box-shadow:0 2px 0 rgba(0,0,0,.2)}
+#fbNext i{background:#3ccf5a;animation:beat 1.1s infinite;width:clamp(90px,25vmin,136px);height:clamp(90px,25vmin,136px)}
+#fbAgain i{background:#4fb8ff}
+#fbHome i{background:#ffb3c6;width:clamp(58px,15vmin,80px);height:clamp(58px,15vmin,80px)}
+#lvlRow{display:flex;gap:clamp(6px,2vmin,12px);justify-content:center;flex-wrap:wrap}
+.lv{width:clamp(46px,12vmin,64px);height:clamp(46px,12vmin,64px);border-radius:50%;background:#fff;border:4px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.15);display:grid;place-items:center;position:relative;font-weight:900;font-size:clamp(18px,5vmin,28px);color:#2a6bd1}
+.lv.sel{background:#ffd23f;color:#7a4a00;transform:scale(1.12)}
+.lv.lock{background:#e6e6ee;color:#aaa}
+.lv svg.lock{width:50%;height:50%}
+.lv .st{position:absolute;bottom:-10px;left:50%;transform:translateX(-50%);display:flex;gap:1px}
+.lv .st svg{width:13px;height:13px}
+#mright{grid-template-rows:minmax(0,1fr) auto auto !important}
+#prog{position:relative;width:clamp(110px,30vmin,200px);height:16px;border-radius:10px;background:rgba(255,255,255,.88);margin-top:2px}
+#progFill{position:absolute;left:3px;top:3px;bottom:3px;border-radius:7px;background:linear-gradient(90deg,#ffd23f,#3ccf5a);width:0}
+#progCar{position:absolute;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#ff5a5f;border:3px solid #fff;left:0}
+#progFlag{position:absolute;right:-6px;top:-10px;width:22px;height:30px}
+@media (prefers-reduced-motion:reduce){#fbNext i,#fimBox{animation:none}}`;
+  document.head.appendChild(css);
+  const star = '<svg viewBox="-12 -12 24 24"><path d="M0,-11L3.2,-3.6L11,-3.4L4.9,1.6L6.8,9.4L0,5L-6.8,9.4L-4.9,1.6L-11,-3.4L-3.2,-3.6Z" fill="#ffd23f" stroke="#e59a00" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  const fim = document.createElement('div'); fim.id = 'fim';
+  fim.innerHTML = `<div id="fimBox"><div id="fimStars">${star}${star}${star}</div><div id="fimCoins">${coinSvg}<span id="fimN">0</span></div>
+  <div id="fimBtns"><button class="fb" id="fbHome" aria-label="Garagem"><i><svg viewBox="0 0 32 32"><path d="M4 15L16 5l12 10" fill="none" stroke="#e8524a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 14v13h16V14" fill="#ffefd0" stroke="#e8524a" stroke-width="3" stroke-linejoin="round"/></svg></i>Garagem</button>
+  <button class="fb" id="fbAgain" aria-label="Jogar novamente"><i><svg viewBox="0 0 32 32"><path d="M25 16a9 9 0 1 1-3-6.7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M24 4v7h-7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Jogar novamente</button>
+  <button class="fb" id="fbNext" aria-label="Próxima"><i><svg viewBox="0 0 32 32"><path d="M10 6l13 10-13 10z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></i>Próxima</button></div></div>`;
+  document.body.appendChild(fim);
+  const lv = document.createElement('div'); lv.id = 'lvlRow';
+  $('mright').insertBefore(lv, $('play'));
+  const pg = document.createElement('div'); pg.id = 'prog';
+  pg.innerHTML = '<div id="progFill"></div><svg id="progFlag" viewBox="0 0 22 30"><rect x="2" y="2" width="2.5" height="27" fill="#555"/><path d="M4.5 3h15v10h-15z" fill="#fff"/><path d="M4.5 3h4v5h-4zM12.5 3h4v5h-4zM8.5 8h4v5h-4zM16.5 8h3v5h-3z" fill="#222"/></svg><div id="progCar"></div>';
+  $('hud').appendChild(pg);
+  lv.addEventListener('click', e => { const b = e.target.closest('.lv'); if (!b) return; audio(); const n = +b.dataset.n; if (n > save.lv[save.stage]) return shake(b); snd.click(); save.curLv[save.stage] = n; store(); renderLevels(); });
+  $('fbAgain').addEventListener('click', () => { audio(); snd.click(); hideFim(); wipe(() => { startRun(); showGame(true); }); });
+  $('fbNext').addEventListener('click', () => { audio(); snd.yay(); hideFim(); wipe(() => { goNext(); startRun(); showGame(true); }); });
+  $('fbHome').addEventListener('click', () => { audio(); snd.click(); hideFim(); wipe(endRun); });
+}
+function renderLevels() {
+  const row = $('lvlRow'); if (!row) return;
+  const sid = save.stage, open = save.lv[sid], cur = save.curLv[sid];
+  const mini = on => `<svg viewBox="-12 -12 24 24"><path d="M0,-11L3.2,-3.6L11,-3.4L4.9,1.6L6.8,9.4L0,5L-6.8,9.4L-4.9,1.6L-11,-3.4L-3.2,-3.6Z" fill="${on ? '#ffd23f' : '#ddd'}" stroke="${on ? '#e59a00' : '#bbb'}" stroke-width="2"/></svg>`;
+  row.innerHTML = LEVELS.map((_, i) => { const n = i + 1, st = save.stars[sid + ':' + n] || 0, lock = n > open;
+    return `<button class="lv ${n === cur ? 'sel' : ''} ${lock ? 'lock' : ''}" data-n="${n}" aria-label="Fase ${n}">${lock ? LOCK : n}${st ? `<span class="st">${mini(st >= 1)}${mini(st >= 2)}${mini(st >= 3)}</span>` : ''}</button>`; }).join('');
+}
+function goNext() {
+  const sid = save.stage, n = save.curLv[sid];
+  if (n < NLV) { save.curLv[sid] = n + 1; }
+  else { const i = STAGE_ORDER.indexOf(sid), ns = STAGE_ORDER[(i + 1) % STAGE_ORDER.length]; save.stage = ns; save.curLv[ns] = 1; }
+  store();
+}
+function finishLevel(R) {
+  R.finished = true; R.finT = 0; touches.clear(); recalc();
+  const bonus = 50 + 25 * R.lvl; earn(R, bonus); pop(R, R.fin, R.ground(R.fin) + 4.5, bonus, true);
+  const frac = R.coinsTotal ? R.coinsGot / R.coinsTotal : 1, stars = frac >= 0.7 ? 3 : frac >= 0.35 ? 2 : 1;
+  R.stars = stars;
+  const key = R.sid + ':' + R.lvl; save.stars[key] = Math.max(save.stars[key] || 0, stars);
+  if (R.lvl < NLV) save.lv[R.sid] = Math.max(save.lv[R.sid], R.lvl + 1);
+  store(); snd.yay(); setTimeout(() => snd.yay(), 350);
+  for (let i = 0; i < 3; i++) burst(R, R.fin + (i - 1) * 2, R.ground(R.fin) + 4, 30, RAINBOW, 7);
+}
+function showFim(R) {
+  ensureLevelUI();
+  $('fimN').textContent = '+' + fmt(R.earned);
+  const svgs = $('fimStars').querySelectorAll('svg'); svgs.forEach(s => s.classList.remove('on'));
+  $('fim').classList.add('show');
+  svgs.forEach((s, i) => { if (i < R.stars) setTimeout(() => { s.classList.add('on'); tone(660 + i * 220, 0, 0.25, 'triangle', 0.25); tone(990 + i * 330, 0.08, 0.3, 'sine', 0.15); }, 350 + i * 380); });
+}
+function hideFim() { $('fim')?.classList.remove('show'); }
 
 // ================= Início =================
 buildMenu();
