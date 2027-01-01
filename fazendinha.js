@@ -35,6 +35,7 @@ function audio() {
     comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.2;
     bus = ac.createGain(); bus.connect(comp); comp.connect(ac.destination);
     readMute();
+    setTimeout(() => loadAllRec(SCENE_ORDER.map(k => SCENES[k].thumb)), 50);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(bus); s.start(0);
@@ -170,6 +171,32 @@ const SND = {
 };
 
 
+
+// ================= Gravações reais (pasta sons/, domínio público ou licenças livres; créditos no LICENSE.txt) =================
+// Cada bicho com gravação toca o arquivo; se o arquivo não carregar (sem internet na primeira vez), toca o som gerado.
+const REC = ['baleia', 'cachorro', 'cavalo', 'elefante', 'feneco', 'galo', 'garca', 'gato', 'jacare', 'leao', 'ovelha', 'pato', 'porco', 'sapo', 'tigre', 'urso', 'vaca'];
+const recBuf = {}, recTry = {};
+function loadRec(id) {
+  if (!ac || recBuf[id] || recTry[id] || !REC.includes(id) || !window.fetch) return;
+  recTry[id] = 1;
+  fetch('sons/' + id + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(b => new Promise((ok, no) => { const p = ac.decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); }))
+    .then(buf => { recBuf[id] = buf; }).catch(() => { setTimeout(() => { recTry[id] = 0; }, 20000); });
+}
+function loadAllRec(first) { for (const id of first || []) loadRec(id); for (const id of REC) loadRec(id); }
+// Toca o som do bicho e diz quanto tempo dura.
+function say(id) {
+  const b = recBuf[id];
+  if (b && ac && !muted) {
+    const src = ac.createBufferSource(), gn = ac.createGain();
+    src.buffer = b; src.playbackRate.value = rr(0.96, 1.04); gn.gain.value = 0.9 * vq;
+    src.connect(gn); gn.connect(bus); src.start(ac.currentTime + 0.01);
+    return b.duration / src.playbackRate.value;
+  }
+  loadRec(id);
+  SND[id]();
+  return null;
+}
 
 // Sons dos bichos dos outros cenários.
 Object.assign(SND, {
@@ -1600,8 +1627,8 @@ function world(a, lx, ly) { return [a.x + a.face * lx * a.sc, a.y + ly * a.sc]; 
 function react(a, fromGuess) {
   const d = a.def;
   if (T - (a.lastT || -9) < 0.35) return;
-  a.lastT = T; a.hop = 1; a.hopH = a.id === 'ovelha' || a.id === 'sapo' || a.id === 'suricato' || a.id === 'macaco' ? 1.6 : d.swim ? 0.6 : 1; a.talk = d.dur; a.happy = 2.5;
-  SND[a.id]();
+  a.lastT = T; a.hop = 1; a.hopH = a.id === 'ovelha' || a.id === 'sapo' || a.id === 'suricato' || a.id === 'macaco' ? 1.6 : d.swim ? 0.6 : 1; a.happy = 2.5;
+  a.talk = Math.min(3, say(a.id) || d.dur); a.dur = a.talk;
   const [mx, my] = world(a, d.mouth[0], d.mouth[1]), [tx, ty] = world(a, d.top[0], d.top[1]);
   if (scene.sea) bubbles(mx + a.face * 20, my, 8);
   else for (let i = 0; i < 3; i++) add('note', mx + a.face * 20, my - 10, { vx: a.face * rr(30, 90), vy: rr(-140, -90), life: rr(1.2, 1.7), max: 1.7, s: rr(0.8, 1.2) });
@@ -1645,7 +1672,7 @@ function startGuess() {
     lastGuess = id; guess = { id, t: 0, hint: 4 };
   }
   const a = animals.find(b => b.id === guess.id); if (!a) { guess = null; return; }
-  a.talk = 0; SND[guess.id]();
+  a.talk = 0; say(guess.id);
   root.querySelector('#fzEar').classList.add('on');
 }
 function toggleNight() {
@@ -1840,7 +1867,7 @@ function drawAnimal(a) {
   const s = {
     closed: (a.bl > 0 || night > 0.6) && !talking,
     mouth: talking ? 0.5 + 0.5 * Math.abs(Math.sin(T * d.mr)) : 0,
-    talkA: talking ? Math.min(1, a.talk * 4, (d.dur - a.talk) * 8) : 0,
+    talkA: talking ? Math.min(1, a.talk * 4, ((a.dur || d.dur) - a.talk) * 8) : 0,
     happy: a.happy > 0, ph: a.ph, peck: a.id === 'galinha' && !talking ? Math.max(0, Math.sin(T * 0.9 + a.ph) * 4 - 3) * 0.4 : 0,
   };
   g.save(); g.translate(a.x, a.y - hopY * a.sc); g.scale(a.face * a.sc * (1 - sq), a.sc * (1 + sq) * br);
@@ -1997,6 +2024,7 @@ function showMenu() {
 }
 function enterScene(id) {
   sceneId = id; scene = SCENES[id]; inMenu = false; lname = ''; guess = null; idle = 0;
+  loadAllRec(Object.keys(SCENES[id].land.A));
   root.classList.remove('menu'); resize();
   running = true; cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame);
 }
@@ -2086,7 +2114,7 @@ function build() {
   const btn = (id, fn) => root.querySelector(id).addEventListener('click', e => { e.stopPropagation(); audio(); fn(e); });
   root.querySelector('#fzTiles').addEventListener('click', e => {
     const b = e.target.closest('.fzt'); if (!b || !inMenu) return; audio();
-    const id = b.dataset.s; SND[SCENES[id].thumb]();
+    const id = b.dataset.s; say(SCENES[id].thumb);
     b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
     setTimeout(() => { if (inMenu && root.classList.contains('menu')) go(() => enterScene(id)); }, 350);
   });

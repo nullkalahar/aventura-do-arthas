@@ -18,3 +18,113 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+========================================================================
+Sons dos bichos da Fazendinha (pasta sons/)
+========================================================================
+Gravações reais tiradas do Wikimedia Commons. Cada arquivo foi cortado num trecho curto,
+teve o volume igualado e foi convertido para MP3 mono. Os arquivos sob CC BY-SA continuam sob a
+mesma licença (CC BY-SA), com os mesmos créditos. Os outros bichos usam sons gerados pelo próprio jogo.
+
+sons/baleia.mp3 (baleia)
+  Original: Humpback whale moo.ogg
+  Autor: National Park Service (EUA), Glacier Bay
+  Licença: Public domain
+  Fonte: https://commons.wikimedia.org/wiki/File:Humpback_whale_moo.ogg
+
+sons/cachorro.mp3 (cachorro)
+  Original: Barking of a dog.ogg
+  Autor: Amada44
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Barking_of_a_dog.ogg
+
+sons/cavalo.mp3 (cavalo)
+  Original: Wiehern.ogg
+  Autor: Hü .
+  Licença: Public domain
+  Fonte: https://commons.wikimedia.org/wiki/File:Wiehern.ogg
+
+sons/elefante.mp3 (elefante)
+  Original: Elephant voice - trumpeting.ogg
+  Autor: தகவலுழவன்
+  Licença: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Elephant_voice_-_trumpeting.ogg
+
+sons/feneco.mp3 (feneco)
+  Original: Fennec Singing.ogg
+  Autor: Eosin-Y
+  Licença: Public domain
+  Fonte: https://commons.wikimedia.org/wiki/File:Fennec_Singing.ogg
+
+sons/galo.mp3 (galo)
+  Original: Rooster crowing.oga
+  Autor: Georgethewriter
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Rooster_crowing.oga
+
+sons/garca.mp3 (garça)
+  Original: Great Blue Heron.ogg
+  Autor: autor desconhecido
+  Licença: Public domain
+  Fonte: https://commons.wikimedia.org/wiki/File:Great_Blue_Heron.ogg
+
+sons/gato.mp3 (gato)
+  Original: Meow.ogg
+  Autor: The original uploader was Dcrosby at English Wikipedia .
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Meow.ogg
+
+sons/jacare.mp3 (jacaré)
+  Original: Alligatorbellow1.ogg
+  Autor: autor não informado na página
+  Licença: Public domain
+  Fonte: https://commons.wikimedia.org/wiki/File:Alligatorbellow1.ogg
+
+sons/leao.mp3 (leão)
+  Original: Lionroar.wav
+  Autor: Jonathan Growcott, Alex Lobora, Andrew Markham, Charlotte E. Searle, Johan Wahlström, Matthew Wijers, Benno I. Simmons
+  Licença: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Lionroar.wav
+
+sons/ovelha.mp3 (ovelha)
+  Original: Sheep bleat.ogg
+  Autor: Eviatar Bach
+  Licença: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Sheep_bleat.ogg
+
+sons/pato.mp3 (pato)
+  Original: Mudchute duck 2.ogg
+  Autor: Secretlondon
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Mudchute_duck_2.ogg
+
+sons/porco.mp3 (porco)
+  Original: Mudchute pig 1.ogg
+  Autor: Secretlondon
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Mudchute_pig_1.ogg
+
+sons/sapo.mp3 (sapo)
+  Original: Marsh frog (Pelophylax ridibundus) call.ogg
+  Autor: Llivermore
+  Licença: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Marsh_frog_%28Pelophylax_ridibundus%29_call.ogg
+
+sons/tigre.mp3 (tigre) (outro trecho da mesma gravação do leão)
+  Original: Lionroar.wav
+  Autor: Jonathan Growcott, Alex Lobora, Andrew Markham, Charlotte E. Searle, Johan Wahlström, Matthew Wijers, Benno I. Simmons
+  Licença: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Lionroar.wav
+
+sons/urso.mp3 (urso)
+  Original: Bear growl.ogg
+  Autor: Shizhao
+  Licença: CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Bear_growl.ogg
+
+sons/vaca.mp3 (vaca)
+  Original: Mudchute cow 1.ogg
+  Autor: Secretlondon
+  Licença: CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  Fonte: https://commons.wikimedia.org/wiki/File:Mudchute_cow_1.ogg
